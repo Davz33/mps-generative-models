@@ -111,7 +111,7 @@ def do_sample(
     batch2model_input: Optional[List] = None,
     return_latents=False,
     filter=None,
-    device="cuda",
+    device="mps",
 ):
     if force_uc_zero_embeddings is None:
         force_uc_zero_embeddings = []
@@ -252,7 +252,7 @@ def do_img2img(
     return_latents=False,
     skip_encode=False,
     filter=None,
-    device="cuda",
+    device="mps",
 ):
     with torch.no_grad():
         with autocast(device) as precision_scope:

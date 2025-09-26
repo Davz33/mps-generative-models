@@ -59,17 +59,15 @@ def autocast(f, enabled=True, device_type=None):
                 if hasattr(arg, 'device') and hasattr(arg.device, 'type'):
                     current_device_type = arg.device.type
                     break
-            # Fallback to MPS/CPU if no tensor found
+            # Fallback to MPS for Apple Silicon optimization
             if current_device_type is None:
-                if torch.backends.mps.is_available():
-                    current_device_type = 'mps'
-                else:
-                    current_device_type = 'cpu'
+                current_device_type = 'mps'
         
+        # Use float32 for MPS to avoid Metal matrix multiplication issues
         with torch.amp.autocast(
             device_type=current_device_type,
-            enabled=enabled,
-            dtype=torch.float16 if current_device_type in ['cuda', 'mps'] else torch.float32,
+            enabled=False if current_device_type == 'mps' else enabled,
+            dtype=torch.float32,
             cache_enabled=torch.is_autocast_cache_enabled(),
         ):
             return f(*args, **kwargs)

@@ -118,17 +118,18 @@ class MixedCheckpointFunction(torch.autograd.Function):
     ):
         ctx.end_tensors = length_tensors
         ctx.end_non_tensors = length_tensors + length_non_tensors
-        # Determine device type from input tensors
-        device_type = 'cuda'  # default
+        # Determine device type from input tensors - default to MPS for Apple Silicon
+        device_type = 'mps'  # default to MPS
         for tensor in args[:length_tensors]:
             if hasattr(tensor, 'device'):
                 device_type = tensor.device.type
                 break
         
+        # MPS-optimized autocast settings
         ctx.gpu_autocast_kwargs = {
             "device_type": device_type,
-            "enabled": torch.is_autocast_enabled(),
-            "dtype": torch.float16 if device_type in ['cuda', 'mps'] else torch.float32,
+            "enabled": False if device_type == 'mps' else torch.is_autocast_enabled(),
+            "dtype": torch.float32,  # Use float32 for MPS compatibility
             "cache_enabled": torch.is_autocast_cache_enabled(),
         }
         assert (
@@ -212,17 +213,18 @@ class CheckpointFunction(torch.autograd.Function):
         ctx.run_function = run_function
         ctx.input_tensors = list(args[:length])
         ctx.input_params = list(args[length:])
-        # Determine device type from input tensors
-        device_type = 'cuda'  # default
-        for tensor in args[:length_tensors]:
+        # Determine device type from input tensors - default to MPS for Apple Silicon
+        device_type = 'mps'  # default to MPS
+        for tensor in args[:length]:
             if hasattr(tensor, 'device'):
                 device_type = tensor.device.type
                 break
         
+        # MPS-optimized autocast settings
         ctx.gpu_autocast_kwargs = {
             "device_type": device_type,
-            "enabled": torch.is_autocast_enabled(),
-            "dtype": torch.float16 if device_type in ['cuda', 'mps'] else torch.float32,
+            "enabled": False if device_type == 'mps' else torch.is_autocast_enabled(),
+            "dtype": torch.float32,  # Use float32 for MPS compatibility
             "cache_enabled": torch.is_autocast_cache_enabled(),
         }
         with torch.no_grad():

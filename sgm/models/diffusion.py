@@ -121,7 +121,8 @@ class DiffusionEngine(pl.LightningModule):
 
         n_rounds = math.ceil(z.shape[0] / n_samples)
         all_out = []
-        with torch.autocast("cuda", enabled=not self.disable_first_stage_autocast):
+        # MPS-optimized autocast - disable to avoid Metal type conflicts
+        with torch.autocast("cpu", enabled=False):
             for n in range(n_rounds):
                 if isinstance(self.first_stage_model.decoder, VideoDecoder):
                     kwargs = {"timesteps": len(z[n * n_samples : (n + 1) * n_samples])}
@@ -139,7 +140,8 @@ class DiffusionEngine(pl.LightningModule):
         n_samples = default(self.en_and_decode_n_samples_a_time, x.shape[0])
         n_rounds = math.ceil(x.shape[0] / n_samples)
         all_out = []
-        with torch.autocast("cuda", enabled=not self.disable_first_stage_autocast):
+        # MPS-optimized autocast - disable to avoid Metal type conflicts
+        with torch.autocast("cpu", enabled=False):
             for n in range(n_rounds):
                 out = self.first_stage_model.encode(
                     x[n * n_samples : (n + 1) * n_samples]

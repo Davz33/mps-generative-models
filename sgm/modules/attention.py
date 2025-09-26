@@ -1051,7 +1051,7 @@ class SimpleTransformer(nn.Module):
                     dim_head,
                     dropout=dropout,
                     context_dim=context_dim,
-                    attn_mode="softmax" if not (XFORMERS_IS_AVAILABLE and torch.cuda.is_available()) else "softmax-xformers",
+                    attn_mode="softmax",  # Use vanilla attention for MPS compatibility
                     checkpoint=checkpoint,
                 )
             )
