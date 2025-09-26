@@ -1,10 +1,10 @@
-from typing import Callable, Iterable, Union
+from typing import Callable, Iterable, Union, Optional, Type
 
 import torch
+import torch.nn as nn
 from einops import rearrange, repeat
 
-from sgm.modules.diffusionmodules.model import (XFORMERS_IS_AVAILABLE,
-                                                AttnBlock, Decoder,
+from sgm.modules.diffusionmodules.model import (AttnBlock, Decoder,
                                                 MemoryEfficientAttnBlock,
                                                 ResnetBlock)
 from sgm.modules.diffusionmodules.openaimodel import (ResBlock,
@@ -107,7 +107,13 @@ class AE3DConv(torch.nn.Conv2d):
 
 class VideoBlock(AttnBlock):
     def __init__(
-        self, in_channels: int, alpha: float = 0, merge_strategy: str = "learned"
+        self, 
+        in_channels: int, 
+        alpha: float = 0, 
+        merge_strategy: str = "learned",
+        use_lora: bool = False,
+        lora_rank: int = 16,
+        attention_config: Optional[dict] = None,
     ):
         super().__init__(in_channels)
         # no context, single headed, as in base class
@@ -118,6 +124,9 @@ class VideoBlock(AttnBlock):
             checkpoint=False,
             ff_in=True,
             attn_mode="softmax",
+            use_lora=use_lora,
+            lora_rank=lora_rank,
+            attention_config=attention_config,
         )
 
         time_embed_dim = self.in_channels * 4
@@ -187,7 +196,7 @@ class MemoryEfficientVideoBlock(MemoryEfficientAttnBlock):
             d_head=in_channels,
             checkpoint=False,
             ff_in=True,
-            attn_mode="softmax-xformers",
+            attn_mode="softmax",
         )
 
         time_embed_dim = self.in_channels * 4
@@ -246,41 +255,28 @@ class MemoryEfficientVideoBlock(MemoryEfficientAttnBlock):
 
 
 def make_time_attn(
-    in_channels,
-    attn_type="vanilla",
-    attn_kwargs=None,
-    alpha: float = 0,
+    in_channels: int,
+    alpha: float = 0.0,
     merge_strategy: str = "learned",
-):
-    assert attn_type in [
-        "vanilla",
-        "vanilla-xformers",
-    ], f"attn_type {attn_type} not supported for spatio-temporal attention"
-    print(
-        f"making spatial and temporal attention of type '{attn_type}' with {in_channels} in_channels"
+    use_lora: bool = False,
+    lora_rank: int = 16,
+    attention_config: Optional[dict] = None,
+) -> Type[nn.Module]:
+    """
+    Returns the spatio-temporal attention block for SVD.
+    Always uses the native SDPA-based VideoBlock implementation.
+    Now supports LoRA parameters for parameter-efficient fine-tuning.
+    """
+    return partialclass(
+        VideoBlock,
+        in_channels,
+        alpha=alpha,
+        merge_strategy=merge_strategy,
+        use_lora=use_lora,
+        lora_rank=lora_rank,
+        attention_config=attention_config,
     )
-    if not XFORMERS_IS_AVAILABLE and attn_type == "vanilla-xformers":
-        print(
-            f"Attention mode '{attn_type}' is not available. Falling back to vanilla attention. "
-            f"This is not a problem in Pytorch >= 2.0. FYI, you are running with PyTorch version {torch.__version__}"
-        )
-        attn_type = "vanilla"
 
-    if attn_type == "vanilla":
-        assert attn_kwargs is None
-        return partialclass(
-            VideoBlock, in_channels, alpha=alpha, merge_strategy=merge_strategy
-        )
-    elif attn_type == "vanilla-xformers":
-        print(f"building MemoryEfficientAttnBlock with {in_channels} in_channels...")
-        return partialclass(
-            MemoryEfficientVideoBlock,
-            in_channels,
-            alpha=alpha,
-            merge_strategy=merge_strategy,
-        )
-    else:
-        return NotImplementedError()
 
 
 class Conv2DWrapper(torch.nn.Conv2d):
@@ -298,12 +294,18 @@ class VideoDecoder(Decoder):
         alpha: float = 0.0,
         merge_strategy: str = "learned",
         time_mode: str = "conv-only",
+        use_lora: bool = False,
+        lora_rank: int = 16,
+        attention_config: Optional[dict] = None,
         **kwargs,
     ):
         self.video_kernel_size = video_kernel_size
         self.alpha = alpha
         self.merge_strategy = merge_strategy
         self.time_mode = time_mode
+        self.use_lora = use_lora
+        self.lora_rank = lora_rank
+        self.attention_config = attention_config
         assert (
             self.time_mode in self.available_time_modes
         ), f"time_mode parameter has to be in {self.available_time_modes}"
@@ -325,6 +327,9 @@ class VideoDecoder(Decoder):
                 make_time_attn,
                 alpha=self.alpha,
                 merge_strategy=self.merge_strategy,
+                use_lora=self.use_lora,
+                lora_rank=self.lora_rank,
+                attention_config=self.attention_config,
             )
         else:
             return super()._make_attn()
