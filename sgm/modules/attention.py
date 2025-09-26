@@ -14,7 +14,13 @@ logpy = logging.getLogger(__name__)
 
 if version.parse(torch.__version__) >= version.parse("2.0.0"):
     SDP_IS_AVAILABLE = True
-    from torch.backends.cuda import SDPBackend, sdp_kernel
+    from torch.backends.cuda import SDPBackend
+    # Use the new SDP kernel API for PyTorch 2.8+
+    try:
+        from torch.nn.attention import sdpa_kernel
+        sdp_kernel = sdpa_kernel  # Use new API
+    except ImportError:
+        from torch.backends.cuda import sdp_kernel  # Fallback to old API
 
     BACKEND_MAP = {
         SDPBackend.MATH: {

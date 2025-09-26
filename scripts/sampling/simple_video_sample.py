@@ -523,7 +523,7 @@ def encode_video_from_frames(
     
     try:
         # Load saved frames and metadata
-        data = np.load(frames_path, allow_pickle=True)
+        data = np.load(frames_path)
         vid = data['frames']
         saved_fps = int(data['fps']) if fps is None else fps
         metadata = data['metadata'].item()
