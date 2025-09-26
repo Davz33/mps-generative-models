@@ -32,7 +32,9 @@ class EDMDiscretization(Discretization):
         self.rho = rho
 
     def get_sigmas(self, n, device="cpu"):
-        ramp = torch.linspace(0, 1, n, device=device)
+        # Use bfloat16 for MPS, float16 for CUDA, float32 for CPU
+        dtype = torch.bfloat16 if str(device).startswith('mps') else (torch.float16 if str(device).startswith('cuda') else torch.float32)
+        ramp = torch.linspace(0, 1, n, device=device, dtype=dtype)
         min_inv_rho = self.sigma_min ** (1 / self.rho)
         max_inv_rho = self.sigma_max ** (1 / self.rho)
         sigmas = (max_inv_rho + ramp * (min_inv_rho - max_inv_rho)) ** self.rho

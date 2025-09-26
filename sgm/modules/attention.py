@@ -348,12 +348,15 @@ class SelfAttention(nn.Module):
     
     def _create_alibi_bias(self, seq_len_q: int, seq_len_k: int, num_heads: int, device: torch.device) -> torch.Tensor:
         """Create ALiBi (Attention with Linear Biases) bias matrix."""
-        # Create the slope values for ALiBi
-        slopes = torch.tensor([2**(-8*i/num_heads) for i in range(1, num_heads + 1)], device=device)
+        # Use model's dtype if not specified (detect from device)
+        dtype = torch.bfloat16 if device.type == 'mps' else torch.float16
         
-        # Create position indices
-        q_pos = torch.arange(seq_len_q, device=device).unsqueeze(1)  # [seq_len_q, 1]
-        k_pos = torch.arange(seq_len_k, device=device).unsqueeze(0)  # [1, seq_len_k]
+        # Create the slope values for ALiBi with proper dtype
+        slopes = torch.tensor([2**(-8*i/num_heads) for i in range(1, num_heads + 1)], device=device, dtype=dtype)
+        
+        # Create position indices with proper dtype
+        q_pos = torch.arange(seq_len_q, device=device, dtype=dtype).unsqueeze(1)  # [seq_len_q, 1]
+        k_pos = torch.arange(seq_len_k, device=device, dtype=dtype).unsqueeze(0)  # [1, seq_len_k]
         
         # Create the bias matrix: [seq_len_q, seq_len_k]
         bias = (q_pos - k_pos).abs()  # [seq_len_q, seq_len_k]
@@ -739,12 +742,15 @@ class MemoryEfficientCrossAttention(nn.Module):
     
     def _create_alibi_bias(self, seq_len_q: int, seq_len_k: int, num_heads: int, device: torch.device) -> torch.Tensor:
         """Create ALiBi (Attention with Linear Biases) bias matrix."""
-        # Create the slope values for ALiBi
-        slopes = torch.tensor([2**(-8*i/num_heads) for i in range(1, num_heads + 1)], device=device)
+        # Use model's dtype if not specified (detect from device)
+        dtype = torch.bfloat16 if device.type == 'mps' else torch.float16
         
-        # Create position indices
-        q_pos = torch.arange(seq_len_q, device=device).unsqueeze(1)  # [seq_len_q, 1]
-        k_pos = torch.arange(seq_len_k, device=device).unsqueeze(0)  # [1, seq_len_k]
+        # Create the slope values for ALiBi with proper dtype
+        slopes = torch.tensor([2**(-8*i/num_heads) for i in range(1, num_heads + 1)], device=device, dtype=dtype)
+        
+        # Create position indices with proper dtype
+        q_pos = torch.arange(seq_len_q, device=device, dtype=dtype).unsqueeze(1)  # [seq_len_q, 1]
+        k_pos = torch.arange(seq_len_k, device=device, dtype=dtype).unsqueeze(0)  # [1, seq_len_k]
         
         # Create the bias matrix: [seq_len_q, seq_len_k]
         bias = (q_pos - k_pos).abs()  # [seq_len_q, seq_len_k]
@@ -848,7 +854,7 @@ class BasicTransformerBlock(nn.Module):
         # return mixed_checkpoint(self._forward, kwargs, self.parameters(), self.checkpoint)
         if self.checkpoint:
             # inputs = {"x": x, "context": context}
-            return checkpoint(self._forward, x, context)
+            return checkpoint(self._forward, x, context, use_reentrant=False)
             # return checkpoint(self._forward, inputs, self.parameters(), self.checkpoint)
         else:
             return self._forward(**kwargs)

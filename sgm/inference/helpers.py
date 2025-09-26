@@ -35,7 +35,7 @@ class WatermarkEmbedder:
             image = image[None, ...]
         n = image.shape[0]
         image_np = rearrange(
-            (255 * image).detach().cpu(), "n b c h w -> (n b) h w c"
+            (255 * image).detach().cpu().float(), "n b c h w -> (n b) h w c"
         ).numpy()[:, :, :, ::-1]
         # torch (b, c, h, w) in [0, 1] -> numpy (b, h, w, c) [0, 255]
         # watermarking libary expects input as cv2 BGR format

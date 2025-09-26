@@ -63,11 +63,11 @@ def autocast(f, enabled=True, device_type=None):
             if current_device_type is None:
                 current_device_type = 'mps'
         
-        # Use float32 for MPS to avoid Metal matrix multiplication issues
+        # Use bfloat16 for MPS hardware acceleration, float16 for CUDA
         with torch.amp.autocast(
             device_type=current_device_type,
-            enabled=False if current_device_type == 'mps' else enabled,
-            dtype=torch.float32,
+            enabled=enabled,
+            dtype=torch.bfloat16 if current_device_type == 'mps' else torch.float16,
             cache_enabled=torch.is_autocast_cache_enabled(),
         ):
             return f(*args, **kwargs)
