@@ -118,9 +118,17 @@ class MixedCheckpointFunction(torch.autograd.Function):
     ):
         ctx.end_tensors = length_tensors
         ctx.end_non_tensors = length_tensors + length_non_tensors
+        # Determine device type from input tensors
+        device_type = 'cuda'  # default
+        for tensor in args[:length_tensors]:
+            if hasattr(tensor, 'device'):
+                device_type = tensor.device.type
+                break
+        
         ctx.gpu_autocast_kwargs = {
+            "device_type": device_type,
             "enabled": torch.is_autocast_enabled(),
-            "dtype": torch.get_autocast_gpu_dtype(),
+            "dtype": torch.float16 if device_type in ['cuda', 'mps'] else torch.float32,
             "cache_enabled": torch.is_autocast_cache_enabled(),
         }
         assert (
@@ -154,7 +162,7 @@ class MixedCheckpointFunction(torch.autograd.Function):
             for key in ctx.input_tensors
         }
 
-        with torch.enable_grad(), torch.cuda.amp.autocast(**ctx.gpu_autocast_kwargs):
+        with torch.enable_grad(), torch.amp.autocast(**ctx.gpu_autocast_kwargs):
             # Fixes a bug where the first op in run_function modifies the
             # Tensor storage in place, which is not allowed for detach()'d
             # Tensors.
@@ -204,9 +212,17 @@ class CheckpointFunction(torch.autograd.Function):
         ctx.run_function = run_function
         ctx.input_tensors = list(args[:length])
         ctx.input_params = list(args[length:])
+        # Determine device type from input tensors
+        device_type = 'cuda'  # default
+        for tensor in args[:length_tensors]:
+            if hasattr(tensor, 'device'):
+                device_type = tensor.device.type
+                break
+        
         ctx.gpu_autocast_kwargs = {
+            "device_type": device_type,
             "enabled": torch.is_autocast_enabled(),
-            "dtype": torch.get_autocast_gpu_dtype(),
+            "dtype": torch.float16 if device_type in ['cuda', 'mps'] else torch.float32,
             "cache_enabled": torch.is_autocast_cache_enabled(),
         }
         with torch.no_grad():
@@ -216,7 +232,7 @@ class CheckpointFunction(torch.autograd.Function):
     @staticmethod
     def backward(ctx, *output_grads):
         ctx.input_tensors = [x.detach().requires_grad_(True) for x in ctx.input_tensors]
-        with torch.enable_grad(), torch.cuda.amp.autocast(**ctx.gpu_autocast_kwargs):
+        with torch.enable_grad(), torch.amp.autocast(**ctx.gpu_autocast_kwargs):
             # Fixes a bug where the first op in run_function modifies the
             # Tensor storage in place, which is not allowed for detach()'d
             # Tensors.

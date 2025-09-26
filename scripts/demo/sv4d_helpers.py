@@ -41,7 +41,7 @@ def load_module_gpu(model):
 
 def unload_module_gpu(model):
     model.cpu()
-    torch.cuda.empty_cache()
+    torch.mps.empty_cache()
 
 
 def initial_model_load(model):

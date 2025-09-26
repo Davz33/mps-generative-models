@@ -49,11 +49,27 @@ def is_power_of_two(n):
     return (n & (n - 1)) == 0
 
 
-def autocast(f, enabled=True):
+def autocast(f, enabled=True, device_type=None):
     def do_autocast(*args, **kwargs):
-        with torch.cuda.amp.autocast(
+        # Determine device type dynamically if not provided
+        current_device_type = device_type
+        if current_device_type is None:
+            # Try to get device from first tensor argument
+            for arg in args:
+                if hasattr(arg, 'device') and hasattr(arg.device, 'type'):
+                    current_device_type = arg.device.type
+                    break
+            # Fallback to MPS/CPU if no tensor found
+            if current_device_type is None:
+                if torch.backends.mps.is_available():
+                    current_device_type = 'mps'
+                else:
+                    current_device_type = 'cpu'
+        
+        with torch.amp.autocast(
+            device_type=current_device_type,
             enabled=enabled,
-            dtype=torch.get_autocast_gpu_dtype(),
+            dtype=torch.float16 if current_device_type in ['cuda', 'mps'] else torch.float32,
             cache_enabled=torch.is_autocast_cache_enabled(),
         ):
             return f(*args, **kwargs)

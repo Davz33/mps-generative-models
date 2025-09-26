@@ -24,7 +24,8 @@ class TimeMixSequential(nn.Sequential):
 class BasicTransformerTimeMixBlock(nn.Module):
     ATTENTION_MODES = {
         "softmax": CrossAttention,
-        "softmax-xformers": MemoryEfficientCrossAttention,
+        # Map xformers alias to native for MPS-first builds
+        "softmax-xformers": CrossAttention,
     }
 
     def __init__(
@@ -46,6 +47,8 @@ class BasicTransformerTimeMixBlock(nn.Module):
     ):
         super().__init__()
 
+        # MPS-first: always use native attention
+        attn_mode = "softmax"
         attn_cls = self.ATTENTION_MODES[attn_mode]
 
         self.ff_in = ff_in or inner_dim is not None

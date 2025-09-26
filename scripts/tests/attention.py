@@ -10,7 +10,7 @@ from sgm.modules.attention import BasicTransformerBlock, SpatialTransformer
 def benchmark_attn():
     # Lets define a helpful benchmarking function:
     # https://pytorch.org/tutorials/intermediate/scaled_dot_product_attention_tutorial.html
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = "mps"
 
     def benchmark_torch_function_in_microseconds(f, *args, **kwargs):
         t0 = benchmark.Timer(

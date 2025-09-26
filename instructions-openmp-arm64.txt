@@ -1,0 +1,5 @@
+Use brew to install pkg-config to provide zlib (brew install pkg-config)
+Confirm that pkg-config is working (pkg-config --libs zlib should return -lz)
+Use brew to install libomp to get multiple threads (brew install libomp)
+LDFLAGS += -L/opt/homebrew/opt/libomp/lib -lomp
+CPPFLAGS += -I/opt/homebrew/opt/libomp/include -Xpreprocessor -fopenmp

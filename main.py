@@ -407,12 +407,23 @@ class ImageLogger(Callback):
             if is_train:
                 pl_module.eval()
 
+            # Determine device type from batch
+            device_type = 'cuda'  # default
+            if hasattr(batch, 'device'):
+                device_type = batch.device.type
+            elif isinstance(batch, dict):
+                for v in batch.values():
+                    if hasattr(v, 'device'):
+                        device_type = v.device.type
+                        break
+            
             gpu_autocast_kwargs = {
+                "device_type": device_type,
                 "enabled": self.enable_autocast,  # torch.is_autocast_enabled(),
-                "dtype": torch.get_autocast_gpu_dtype(),
+                "dtype": torch.float16 if device_type =="mps" else torch.float32,
                 "cache_enabled": torch.is_autocast_cache_enabled(),
             }
-            with torch.no_grad(), torch.cuda.amp.autocast(**gpu_autocast_kwargs):
+            with torch.no_grad(), torch.amp.autocast(**gpu_autocast_kwargs):
                 images = pl_module.log_images(
                     batch, split=split, **self.log_images_kwargs
                 )
@@ -639,7 +650,7 @@ if __name__ == "__main__":
         trainer_config = lightning_config.get("trainer", OmegaConf.create())
 
         # default to gpu
-        trainer_config["accelerator"] = "gpu"
+        trainer_config["accelerator"] = "mps"
         #
         standard_args = default_trainer_args()
         for k in standard_args:
@@ -648,13 +659,8 @@ if __name__ == "__main__":
 
         ckpt_resume_path = opt.resume_from_checkpoint
 
-        if not "devices" in trainer_config and trainer_config["accelerator"] != "gpu":
-            del trainer_config["accelerator"]
-            cpu = True
-        else:
-            gpuinfo = trainer_config["devices"]
-            print(f"Running on GPUs {gpuinfo}")
-            cpu = False
+        cpu = True
+
         trainer_opt = argparse.Namespace(**trainer_config)
         lightning_config.trainer = trainer_config
 

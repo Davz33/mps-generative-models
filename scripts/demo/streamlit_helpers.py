@@ -85,7 +85,7 @@ def unload_model(model):
     global lowvram_mode
     if lowvram_mode:
         model.cpu()
-        torch.cuda.empty_cache()
+        torch.mps.empty_cache()
 
 
 def load_model_from_config(config, ckpt=None, verbose=True):
