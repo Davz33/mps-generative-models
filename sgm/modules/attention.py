@@ -1,5 +1,6 @@
 import logging
 import math
+from contextlib import nullcontext
 from inspect import isfunction
 from typing import Any, Optional
 
@@ -14,32 +15,29 @@ logpy = logging.getLogger(__name__)
 
 if version.parse(torch.__version__) >= version.parse("2.0.0"):
     SDP_IS_AVAILABLE = True
-    from torch.backends.cuda import SDPBackend
-    # Use the new SDP kernel API for PyTorch 2.8+
+    
+    # Use the new SDP kernel API for PyTorch 2.8+ (MPS-optimized)
     try:
         from torch.nn.attention import sdpa_kernel
         sdp_kernel = sdpa_kernel  # Use new API
     except ImportError:
-        from torch.backends.cuda import sdp_kernel  # Fallback to old API
+        from contextlib import nullcontext
+        sdp_kernel = nullcontext  # No-op fallback
 
-    BACKEND_MAP = {
-        SDPBackend.MATH: {
-            "enable_math": True,
-            "enable_flash": False,
-            "enable_mem_efficient": False,
-        },
-        SDPBackend.FLASH_ATTENTION: {
-            "enable_math": False,
-            "enable_flash": True,
-            "enable_mem_efficient": False,
-        },
-        SDPBackend.EFFICIENT_ATTENTION: {
-            "enable_math": False,
-            "enable_flash": False,
-            "enable_mem_efficient": True,
-        },
-        None: {"enable_math": True, "enable_flash": True, "enable_mem_efficient": True},
-    }
+    # PyTorch 2.8.0+ SDPA kernel configuration
+    # The new API uses backend objects instead of boolean flags
+    try:
+        from torch.nn.attention import SDPBackend
+        BACKEND_MAP = {
+            "math": SDPBackend.MATH,  # MPS-compatible: only math backend
+            None: SDPBackend.MATH,
+        }
+    except ImportError:
+        # Fallback for older PyTorch versions - MPS-compatible only
+        BACKEND_MAP = {
+            "math": SDPBackend.MATH,  # Only math backend for MPS compatibility
+            None: SDPBackend.MATH,
+        }
 else:
     from contextlib import nullcontext
 
@@ -51,17 +49,6 @@ else:
         f"versions < 2.0. In fact, you are using PyTorch {torch.__version__}. "
         f"You might want to consider upgrading."
     )
-
-try:
-    import xformers
-    import xformers.ops
-
-    XFORMERS_IS_AVAILABLE = True
-except:
-    XFORMERS_IS_AVAILABLE = False
-    logpy.warn("no module 'xformers'. Processing without...")
-
-# from .diffusionmodules.util import mixed_checkpoint as checkpoint
 
 
 def exists(val):
@@ -218,14 +205,7 @@ class SelfAttention(nn.Module):
             self.lora_k = LoRALinear(dim, dim, rank=lora_rank)
             self.lora_v = LoRALinear(dim, dim, rank=lora_rank)
             logpy.info(f"LoRA enabled with rank {lora_rank} for SelfAttention")
-            
-            # Warn about xformers availability for optimal performance
-            if not XFORMERS_IS_AVAILABLE:
-                logpy.warn(
-                    "LoRA is enabled but xformers is not available. "
-                    "LoRA will work with native PyTorch attention, but performance may be suboptimal. "
-                    "Consider installing xformers for better performance."
-                )
+
         else:
             self.lora_q = None
             self.lora_k = None
@@ -265,63 +245,7 @@ class SelfAttention(nn.Module):
             else:
                 x = torch.nn.functional.scaled_dot_product_attention(q, k, v)
             x = rearrange(x, "B H L D -> B L (H D)")
-        elif self.attn_mode == "xformers":
-            if not XFORMERS_IS_AVAILABLE:
-                logpy.warn("xformers not available, falling back to torch attention")
-                # Fallback to torch attention
-                qkv = rearrange(qkv, "B L (K H D) -> K B H L D", K=3, H=self.num_heads)
-                q, k, v = qkv[0], qkv[1], qkv[2]  # B H L D
-                
-                # Apply LoRA if enabled
-                if self.use_lora and self.lora_q is not None:
-                    lora_q_reshaped = rearrange(lora_q, "B L (H D) -> B H L D", H=self.num_heads)
-                    lora_k_reshaped = rearrange(lora_k, "B L (H D) -> B H L D", H=self.num_heads)
-                    lora_v_reshaped = rearrange(lora_v, "B L (H D) -> B H L D", H=self.num_heads)
-                    q = q + lora_q_reshaped
-                    k = k + lora_k_reshaped
-                    v = v + lora_v_reshaped
-                
-                # Apply ALiBi bias if enabled
-                if self.use_alibi:
-                    alibi_bias = self._create_alibi_bias(L, L, self.num_heads, x.device)
-                    x = torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=alibi_bias)
-                else:
-                    x = torch.nn.functional.scaled_dot_product_attention(q, k, v)
-                x = rearrange(x, "B H L D -> B L (H D)")
-            else:
-                qkv = rearrange(qkv, "B L (K H D) -> K B L H D", K=3, H=self.num_heads)
-                q, k, v = qkv[0], qkv[1], qkv[2]  # B L H D
-                
-                # Apply LoRA if enabled
-                if self.use_lora and self.lora_q is not None:
-                    lora_q_reshaped = rearrange(lora_q, "B L (H D) -> B L H D", H=self.num_heads)
-                    lora_k_reshaped = rearrange(lora_k, "B L (H D) -> B L H D", H=self.num_heads)
-                    lora_v_reshaped = rearrange(lora_v, "B L (H D) -> B L H D", H=self.num_heads)
-                    q = q + lora_q_reshaped
-                    k = k + lora_k_reshaped
-                    v = v + lora_v_reshaped
-                
-                # Apply ALiBi bias if enabled
-                if self.use_alibi:
-                    alibi_bias = self._create_alibi_bias(L, L, self.num_heads, x.device)
-                    if XFORMERS_IS_AVAILABLE:
-                        try:
-                            x = xformers.ops.memory_efficient_attention(q, k, v, attn_bias=alibi_bias)
-                        except Exception as e:
-                            print(f"Warning: xformers attention failed, falling back to PyTorch: {e}")
-                            x = torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=alibi_bias)
-                    else:
-                        x = torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=alibi_bias)
-                else:
-                    if XFORMERS_IS_AVAILABLE:
-                        try:
-                            x = xformers.ops.memory_efficient_attention(q, k, v)
-                        except Exception as e:
-                            print(f"Warning: xformers attention failed, falling back to PyTorch: {e}")
-                            x = torch.nn.functional.scaled_dot_product_attention(q, k, v)
-                    else:
-                        x = torch.nn.functional.scaled_dot_product_attention(q, k, v)
-                x = rearrange(x, "B L H D -> B L (H D)", H=self.num_heads)
+
         elif self.attn_mode == "math":
             qkv = rearrange(qkv, "B L (K H D) -> K B H L D", K=3, H=self.num_heads)
             q, k, v = qkv[0], qkv[1], qkv[2]  # B H L D
@@ -427,7 +351,7 @@ class CrossAttention(nn.Module):
         heads=8,
         dim_head=64,
         dropout=0.0,
-        backend=None,
+        backend="math",  # MPS-optimized default
         use_lora=False,
         lora_rank=16,
         use_alibi=False,
@@ -463,13 +387,6 @@ class CrossAttention(nn.Module):
             self.lora_v = LoRALinear(context_dim, inner_dim, rank=lora_rank)
             logpy.info(f"LoRA enabled with rank {lora_rank} for CrossAttention")
             
-            # Warn about xformers availability for optimal performance
-            if not XFORMERS_IS_AVAILABLE:
-                logpy.warn(
-                    "LoRA is enabled but xformers is not available. "
-                    "LoRA will work with native PyTorch attention, but performance may be suboptimal. "
-                    "Consider installing xformers for better performance."
-                )
         else:
             self.lora_q = None
             self.lora_k = None
@@ -532,8 +449,17 @@ class CrossAttention(nn.Module):
         out = einsum('b i j, b j d -> b i d', sim, v)
         """
         ## new
-        with sdp_kernel(**BACKEND_MAP[self.backend]):
-            # print("dispatching into backend", self.backend, "q/k/v shape: ", q.shape, k.shape, v.shape)
+        # MPS-optimized attention with math backend
+        backend_config = BACKEND_MAP.get(self.backend, BACKEND_MAP["math"])
+        # Use context manager only if sdp_kernel is not nullcontext
+        if sdp_kernel != nullcontext:
+            with sdp_kernel(backend_config):
+                # print("dispatching into backend", self.backend, "q/k/v shape: ", q.shape, k.shape, v.shape)
+                out = F.scaled_dot_product_attention(
+                    q, k, v, attn_mask=mask
+                )  # scale is dim_head ** -0.5 per default
+        else:
+            # Direct call for MPS compatibility with torch.compile
             out = F.scaled_dot_product_attention(
                 q, k, v, attn_mask=mask
             )  # scale is dim_head ** -0.5 per default
@@ -595,14 +521,7 @@ class MemoryEfficientCrossAttention(nn.Module):
             self.lora_k = LoRALinear(context_dim, inner_dim, rank=lora_rank)
             self.lora_v = LoRALinear(context_dim, inner_dim, rank=lora_rank)
             logpy.info(f"LoRA enabled with rank {lora_rank} for MemoryEfficientCrossAttention")
-            
-            # Warn about xformers availability for optimal performance
-            if not XFORMERS_IS_AVAILABLE:
-                logpy.warn(
-                    "LoRA is enabled but xformers is not available. "
-                    "LoRA will work with native PyTorch attention, but performance may be suboptimal. "
-                    "Consider installing xformers for better performance."
-                )
+
         else:
             self.lora_q = None
             self.lora_k = None
@@ -664,73 +583,23 @@ class MemoryEfficientCrossAttention(nn.Module):
             seq_len_q = q.shape[1]
             seq_len_k = k.shape[1]
             attn_bias = self._create_alibi_bias(seq_len_q, seq_len_k, self.heads, q.device)
+                
+        # Reshape for regular attention computation
+        q_reshaped = q.reshape(b, self.heads, q.shape[1], self.dim_head)
+        k_reshaped = k.reshape(b, self.heads, k.shape[1], self.dim_head)
+        v_reshaped = v.reshape(b, self.heads, v.shape[1], self.dim_head)
         
-        # Try xformers memory efficient attention, fallback to regular attention on CPU
-        if XFORMERS_IS_AVAILABLE:
-            try:
-                if version.parse(xformers.__version__) >= version.parse("0.0.21"):
-                    # NOTE: workaround for
-                    # https://github.com/facebookresearch/xformers/issues/845
-                    max_bs = 32768
-                    N = q.shape[0]
-                    n_batches = math.ceil(N / max_bs)
-                    out = list()
-                    for i_batch in range(n_batches):
-                        batch = slice(i_batch * max_bs, (i_batch + 1) * max_bs)
-                        out.append(
-                            xformers.ops.memory_efficient_attention(
-                                q[batch],
-                                k[batch],
-                                v[batch],
-                                attn_bias=attn_bias,
-                                op=self.attention_op,
-                            )
-                        )
-                    out = torch.cat(out, 0)
-                else:
-                    out = xformers.ops.memory_efficient_attention(
-                        q, k, v, attn_bias=attn_bias, op=self.attention_op
-                    )
-            except (NotImplementedError, RuntimeError, Exception) as e:
-                # Fallback to regular attention when xformers is not available (e.g., on CPU)
-                logpy.warn(f"xformers memory efficient attention not available, falling back to regular attention: {e}")
-                
-                # Reshape for regular attention computation
-                q_reshaped = q.reshape(b, self.heads, q.shape[1], self.dim_head)
-                k_reshaped = k.reshape(b, self.heads, k.shape[1], self.dim_head)
-                v_reshaped = v.reshape(b, self.heads, v.shape[1], self.dim_head)
-                
-                # Compute attention scores
-                scale = self.dim_head ** -0.5
-                attn = torch.einsum('bhid,bhjd->bhij', q_reshaped, k_reshaped) * scale
-                
-                # Apply ALiBi bias if enabled
-                if self.use_alibi and attn_bias is not None:
-                    attn = attn + attn_bias
-                
-                attn = attn.softmax(dim=-1)
-                out = torch.einsum('bhij,bhjd->bhid', attn, v_reshaped)
-                out = out.reshape(b * self.heads, out.shape[2], self.dim_head)
-        else:
-            # xformers not available, use regular attention
-            logpy.warn("xformers not available, using regular attention")
-            
-            # Reshape for regular attention computation
-            q_reshaped = q.reshape(b, self.heads, q.shape[1], self.dim_head)
-            k_reshaped = k.reshape(b, self.heads, k.shape[1], self.dim_head)
-            v_reshaped = v.reshape(b, self.heads, v.shape[1], self.dim_head)
-            
-            # Compute attention scores
-            scale = self.dim_head ** -0.5
-            attn = torch.einsum('bhid,bhjd->bhij', q_reshaped, k_reshaped) * scale
-            
-            # Apply ALiBi bias if enabled
-            if self.use_alibi and attn_bias is not None:
-                attn = attn + attn_bias
-            
-            attn = attn.softmax(dim=-1)
-            out = torch.einsum('bhij,bhjd->bhid', attn, v_reshaped)
-            out = out.reshape(b * self.heads, out.shape[2], self.dim_head)
+        # Compute attention scores
+        scale = self.dim_head ** -0.5
+        attn = torch.einsum('bhid,bhjd->bhij', q_reshaped, k_reshaped) * scale
+        
+        # Apply ALiBi bias if enabled
+        if self.use_alibi and attn_bias is not None:
+            attn = attn + attn_bias
+        
+        attn = attn.softmax(dim=-1)
+        out = torch.einsum('bhij,bhjd->bhid', attn, v_reshaped)
+        out = out.reshape(b * self.heads, out.shape[2], self.dim_head)
 
         # TODO: Use this directly in the attention operation, as a bias
         if exists(mask):
@@ -770,9 +639,7 @@ class MemoryEfficientCrossAttention(nn.Module):
 
 class BasicTransformerBlock(nn.Module):
     ATTENTION_MODES = {
-        "softmax": CrossAttention,  # vanilla attention
-        # Map xformers alias to native for MPS-first builds
-        "softmax-xformers": CrossAttention,
+        "softmax": CrossAttention
     }
 
     def __init__(
@@ -786,7 +653,7 @@ class BasicTransformerBlock(nn.Module):
         checkpoint=True,
         disable_self_attn=False,
         attn_mode="softmax",
-        sdp_backend=None,
+        sdp_backend="math",  # MPS-optimized default
         attention_config=None,
     ):
         super().__init__()
@@ -795,8 +662,9 @@ class BasicTransformerBlock(nn.Module):
         if attn_mode not in self.ATTENTION_MODES:
             attn_mode = "softmax"
         attn_cls = self.ATTENTION_MODES[attn_mode]
+        # MPS-optimized: validate backend is string or None
         if version.parse(torch.__version__) >= version.parse("2.0.0"):
-            assert sdp_backend is None or isinstance(sdp_backend, SDPBackend)
+            assert sdp_backend is None or isinstance(sdp_backend, str)
         else:
             assert sdp_backend is None
         self.disable_self_attn = disable_self_attn
@@ -891,9 +759,7 @@ class BasicTransformerBlock(nn.Module):
 
 class BasicTransformerSingleLayerBlock(nn.Module):
     ATTENTION_MODES = {
-        "softmax": CrossAttention,  # vanilla attention
-        "softmax-xformers": MemoryEfficientCrossAttention  # on the A100s not quite as fast as the above version
-        # (todo might depend on head_dim, check, falls back to semi-optimized kernels for dim!=[16,32,64,128])
+        "softmax": CrossAttention  # vanilla attention
     }
 
     def __init__(
@@ -955,8 +821,8 @@ class SpatialTransformer(nn.Module):
         use_linear=False,
         attn_type="softmax",
         use_checkpoint=True,
-        # sdp_backend=SDPBackend.FLASH_ATTENTION
-        sdp_backend=None,
+        # sdp_backend="math"  # MPS-optimized
+        sdp_backend="math",  # MPS-optimized default
         attention_config=None,
     ):
         super().__init__()

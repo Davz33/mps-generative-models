@@ -40,7 +40,11 @@ urllib3<1.27,>=1.25.4
 wandb>=0.15.6
 webdataset>=0.2.33
 wheel>=0.41.0
-# Poolsideai xformers fork with enhanced features
-git+https://github.com/poolsideai/xformers.git@main
+# PyTorch 2.8.0 with optimizations
+torch==2.8.0
+torchvision==0.23.0
+torchaudio==2.8.0
+# Poolsideai xformers fork with enhanced features (optional, not required for MPS)
+# git+https://github.com/poolsideai/xformers.git@main
 gradio
 streamlit-keyup==0.2.0

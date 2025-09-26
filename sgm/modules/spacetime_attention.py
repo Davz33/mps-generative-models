@@ -23,9 +23,7 @@ class TimeMixSequential(nn.Sequential):
 
 class BasicTransformerTimeMixBlock(nn.Module):
     ATTENTION_MODES = {
-        "softmax": CrossAttention,
-        # Map xformers alias to native for MPS-first builds
-        "softmax-xformers": CrossAttention,
+        "softmax": CrossAttention
     }
 
     def __init__(

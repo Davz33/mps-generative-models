@@ -11,15 +11,6 @@ from packaging import version
 
 logpy = logging.getLogger(__name__)
 
-try:
-    import xformers
-    import xformers.ops
-
-    XFORMERS_IS_AVAILABLE = True
-except:
-    XFORMERS_IS_AVAILABLE = False
-    logpy.warning("no module 'xformers'. Processing without...")
-
 from ...modules.attention import LinearAttention, MemoryEfficientCrossAttention
 
 
@@ -247,21 +238,8 @@ class MemoryEfficientAttnBlock(nn.Module):
             (q, k, v),
         )
         
-        # Use fallback mechanism for xformers
-        if XFORMERS_IS_AVAILABLE:
-            try:
-                print("DEBUG: Attempting xformers attention...")
-                out = xformers.ops.memory_efficient_attention(
-                    q, k, v, attn_bias=None, op=self.attention_op
-                )
-                print("DEBUG: xformers attention succeeded")
-            except Exception as e:
-                print(f"Warning: xformers attention failed, falling back to PyTorch: {e}")
-                print("DEBUG: Using PyTorch scaled_dot_product_attention")
-                out = torch.nn.functional.scaled_dot_product_attention(q, k, v)
-        else:
-            print("DEBUG: xformers not available, using PyTorch")
-            out = torch.nn.functional.scaled_dot_product_attention(q, k, v)
+        # xformers are disabled for MPS-only project - use PyTorch attention
+        out = torch.nn.functional.scaled_dot_product_attention(q, k, v)
 
         out = (
             out.unsqueeze(0)

@@ -17,7 +17,7 @@ class VideoTransformerBlock(nn.Module):
     ATTENTION_MODES = {
         "softmax": CrossAttention,
         # Map xformers alias to native for MPS-first builds
-        "softmax-xformers": CrossAttention,
+        "softmax-xformers": CrossAttention,  # MPS-compatible: maps to native attention
     }
 
     def __init__(
