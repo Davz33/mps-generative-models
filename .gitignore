@@ -14,3 +14,18 @@
 /src
 /.vscode
 **/__pycache__/
+
+# test
+output-test
+
+gpu-traces
+
+*.DS_Store*
+
+docs
+*_backup*
+
+.chats
+.generativemodels
+
+

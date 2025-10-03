@@ -35,7 +35,7 @@ class WatermarkEmbedder:
             image = image[None, ...]
         n = image.shape[0]
         image_np = rearrange(
-            (255 * image).detach().cpu(), "n b c h w -> (n b) h w c"
+            (255 * image).detach().cpu().float(), "n b c h w -> (n b) h w c"
         ).numpy()[:, :, :, ::-1]
         # torch (b, c, h, w) in [0, 1] -> numpy (b, h, w, c) [0, 255]
         # watermarking libary expects input as cv2 BGR format
@@ -111,7 +111,7 @@ def do_sample(
     batch2model_input: Optional[List] = None,
     return_latents=False,
     filter=None,
-    device="cuda",
+    device="mps",
 ):
     if force_uc_zero_embeddings is None:
         force_uc_zero_embeddings = []
@@ -252,7 +252,7 @@ def do_img2img(
     return_latents=False,
     skip_encode=False,
     filter=None,
-    device="cuda",
+    device="mps",
 ):
     with torch.no_grad():
         with autocast(device) as precision_scope:

@@ -33,7 +33,7 @@ model:
         num_res_blocks: 2
         out_channels: 4
         replicate_time_mix_bug: True
-        spatial_transformer_attn_type: softmax-xformers
+        spatial_transformer_attn_type: softmax
         time_block_merge_factor: 0.0
         time_block_merge_strategy: learned_with_images
         time_kernel_size: [3, 1, 1]
@@ -73,7 +73,7 @@ model:
               params:
                 ddconfig:
                   attn_resolutions: []
-                  attn_type: vanilla-xformers
+                  attn_type: vanilla  # MPS-optimized: changed from vanilla-xformers
                   ch: 128
                   ch_mult: [1, 2, 4, 4]
                   double_z: True
@@ -117,7 +117,7 @@ model:
                 monitor: val/rec_loss
                 ddconfig:
                   attn_resolutions: []
-                  attn_type: vanilla-xformers
+                  attn_type: vanilla  # MPS-optimized: changed from vanilla-xformers
                   ch: 128
                   ch_mult: [1, 2, 4, 4]
                   double_z: True
@@ -149,7 +149,7 @@ model:
                 monitor: val/rec_loss
                 ddconfig:
                   attn_resolutions: []
-                  attn_type: vanilla-xformers
+                  attn_type: vanilla  # MPS-optimized: changed from vanilla-xformers
                   ch: 128
                   ch_mult: [1, 2, 4, 4]
                   double_z: True
@@ -177,7 +177,7 @@ model:
           target: sgm.modules.diffusionmodules.model.Decoder
           params:
             attn_resolutions: []
-            attn_type: vanilla-xformers
+            attn_type: vanilla  # MPS-optimized: changed from vanilla-xformers
             ch: 128
             ch_mult: [1, 2, 4, 4]
             double_z: True

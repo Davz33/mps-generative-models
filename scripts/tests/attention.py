@@ -10,7 +10,7 @@ from sgm.modules.attention import BasicTransformerBlock, SpatialTransformer
 def benchmark_attn():
     # Lets define a helpful benchmarking function:
     # https://pytorch.org/tutorials/intermediate/scaled_dot_product_attention_tutorial.html
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = "mps"
 
     def benchmark_torch_function_in_microseconds(f, *args, **kwargs):
         t0 = benchmark.Timer(
@@ -57,22 +57,9 @@ def benchmark_attn():
     from torch.backends.cuda import SDPBackend, sdp_kernel
 
     # Helpful arguments mapper
+    # MPS-compatible backend map (only math backend supported)
     backend_map = {
-        SDPBackend.MATH: {
-            "enable_math": True,
-            "enable_flash": False,
-            "enable_mem_efficient": False,
-        },
-        SDPBackend.FLASH_ATTENTION: {
-            "enable_math": False,
-            "enable_flash": True,
-            "enable_mem_efficient": False,
-        },
-        SDPBackend.EFFICIENT_ATTENTION: {
-            "enable_math": False,
-            "enable_flash": False,
-            "enable_mem_efficient": True,
-        },
+        SDPBackend.MATH: [SDPBackend.MATH],  # Only math backend for MPS compatibility
     }
 
     from torch.profiler import ProfilerActivity, profile, record_function
@@ -102,35 +89,11 @@ def benchmark_attn():
                     o = F.scaled_dot_product_attention(query, key, value)
         print(prof.key_averages().table(sort_by="cuda_time_total", row_limit=10))
 
-    with sdp_kernel(**backend_map[SDPBackend.FLASH_ATTENTION]):
-        try:
-            print(
-                f"The flash attention implementation runs in {benchmark_torch_function_in_microseconds(F.scaled_dot_product_attention, query, key, value):.3f} microseconds"
-            )
-        except RuntimeError:
-            print("FlashAttention is not supported. See warnings for reasons.")
-        with profile(
-            activities=activities, record_shapes=False, profile_memory=True
-        ) as prof:
-            with record_function("FlashAttention stats"):
-                for _ in range(25):
-                    o = F.scaled_dot_product_attention(query, key, value)
-        print(prof.key_averages().table(sort_by="cuda_time_total", row_limit=10))
+    # Flash attention not supported on MPS - skip test
+    print("FlashAttention not supported on MPS - skipping test")
 
-    with sdp_kernel(**backend_map[SDPBackend.EFFICIENT_ATTENTION]):
-        try:
-            print(
-                f"The memory efficient implementation runs in {benchmark_torch_function_in_microseconds(F.scaled_dot_product_attention, query, key, value):.3f} microseconds"
-            )
-        except RuntimeError:
-            print("EfficientAttention is not supported. See warnings for reasons.")
-        with profile(
-            activities=activities, record_shapes=False, profile_memory=True
-        ) as prof:
-            with record_function("EfficientAttention stats"):
-                for _ in range(25):
-                    o = F.scaled_dot_product_attention(query, key, value)
-        print(prof.key_averages().table(sort_by="cuda_time_total", row_limit=10))
+    # Efficient attention not supported on MPS - skip test
+    print("EfficientAttention not supported on MPS - skipping test")
 
 
 def run_model(model, x, context):
@@ -138,7 +101,7 @@ def run_model(model, x, context):
 
 
 def benchmark_transformer_blocks():
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = "mps"
     import torch.utils.benchmark as benchmark
 
     def benchmark_torch_function_in_microseconds(f, *args, **kwargs):
@@ -182,7 +145,7 @@ def benchmark_transformer_blocks():
         use_linear=True,
         depth=transformer_depth,
         use_checkpoint=checkpoint,
-        attn_type="softmax-xformers",
+        attn_type="softmax",  # MPS-compatible: use native attention
     ).to(device)
     if not checkpoint and compile:
         print("compiling models")
@@ -235,9 +198,9 @@ def test01():
     # conv1x1 vs linear
     from sgm.util import count_params
 
-    conv = torch.nn.Conv2d(3, 32, kernel_size=1).cuda()
+    conv = torch.nn.Conv2d(3, 32, kernel_size=1).to(device)
     print(count_params(conv))
-    linear = torch.nn.Linear(3, 32).cuda()
+    linear = torch.nn.Linear(3, 32).to(device)
     print(count_params(linear))
 
     print(conv.weight.shape)
@@ -248,7 +211,7 @@ def test01():
 
     print(linear.weight.shape)
 
-    x = torch.randn(11, 3, 64, 64).cuda()
+    x = torch.randn(11, 3, 64, 64).to(device)
 
     xr = einops.rearrange(x, "b c h w -> b (h w) c").contiguous()
     print(xr.shape)
@@ -280,9 +243,9 @@ def test02():
         dropout=0.0,
         context_dim=None,
         attn_mode="softmax",
-    ).cuda()
+    ).to(device)
     try:
-        x = torch.randn(BS, SEQLEN, DIM).cuda()
+        x = torch.randn(BS, SEQLEN, DIM).to(device)
         tic = time.time()
         y = model(x)
         toc = time.time()
@@ -299,8 +262,8 @@ def test02():
         dropout=0.0,
         context_dim=None,
         attn_mode="flash-cosine",
-    ).cuda()
-    x = torch.randn(BS, SEQLEN, DIM).cuda()
+    ).to(device)
+    x = torch.randn(BS, SEQLEN, DIM).to(device)
     tic = time.time()
     y = model(x)
     toc = time.time()

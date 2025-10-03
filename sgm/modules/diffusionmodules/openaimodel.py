@@ -371,7 +371,7 @@ class ResBlock(TimestepBlock):
         :return: an [N x C x ...] Tensor of outputs.
         """
         if self.use_checkpoint:
-            return checkpoint(self._forward, x, emb)
+            return checkpoint(self._forward, x, emb, use_reentrant=False)
         else:
             return self._forward(x, emb)
 
@@ -441,7 +441,7 @@ class AttentionBlock(nn.Module):
         self.proj_out = zero_module(conv_nd(1, channels, channels, 1))
 
     def forward(self, x: th.Tensor, **kwargs) -> th.Tensor:
-        return checkpoint(self._forward, x)
+        return checkpoint(self._forward, x, use_reentrant=False)
 
     def _forward(self, x: th.Tensor) -> th.Tensor:
         b, c, *spatial = x.shape
@@ -576,6 +576,7 @@ class UNetModel(nn.Module):
         use_linear_in_transformer: bool = False,
         spatial_transformer_attn_type: str = "softmax",
         adm_in_channels: Optional[int] = None,
+        attention_config: Optional[dict] = None,
     ):
         super().__init__()
 
@@ -722,6 +723,7 @@ class UNetModel(nn.Module):
                                 use_linear=use_linear_in_transformer,
                                 attn_type=spatial_transformer_attn_type,
                                 use_checkpoint=use_checkpoint,
+                                attention_config=attention_config,
                             )
                         )
                 self.input_blocks.append(TimestepEmbedSequential(*layers))
@@ -778,6 +780,7 @@ class UNetModel(nn.Module):
                 use_linear=use_linear_in_transformer,
                 attn_type=spatial_transformer_attn_type,
                 use_checkpoint=use_checkpoint,
+                attention_config=attention_config,
             )
             if not disable_middle_transformer
             else th.nn.Identity(),
@@ -835,6 +838,7 @@ class UNetModel(nn.Module):
                                 use_linear=use_linear_in_transformer,
                                 attn_type=spatial_transformer_attn_type,
                                 use_checkpoint=use_checkpoint,
+                                attention_config=attention_config,
                             )
                         )
                 if level and i == self.num_res_blocks[level]:

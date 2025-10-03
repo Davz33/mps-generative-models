@@ -158,7 +158,7 @@ class SamplingPipeline:
         model_id: ModelArchitecture,
         model_path="checkpoints",
         config_path="configs/inference",
-        device="cuda",
+        device="mps",
         use_fp16=True,
     ) -> None:
         if model_id not in model_specs:
@@ -170,7 +170,7 @@ class SamplingPipeline:
         self.device = device
         self.model = self._load_model(device=device, use_fp16=use_fp16)
 
-    def _load_model(self, device="cuda", use_fp16=True):
+    def _load_model(self, device="mps", use_fp16=False):  # Disable fp16 for MPS
         config = OmegaConf.load(self.config)
         model = load_model_from_config(config, self.ckpt)
         if model is None:

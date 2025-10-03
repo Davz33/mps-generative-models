@@ -407,12 +407,14 @@ class ImageLogger(Callback):
             if is_train:
                 pl_module.eval()
 
+            
             gpu_autocast_kwargs = {
+                "device_type": 'mps',
                 "enabled": self.enable_autocast,  # torch.is_autocast_enabled(),
-                "dtype": torch.get_autocast_gpu_dtype(),
+                "dtype": torch.float16,
                 "cache_enabled": torch.is_autocast_cache_enabled(),
             }
-            with torch.no_grad(), torch.cuda.amp.autocast(**gpu_autocast_kwargs):
+            with torch.no_grad(), torch.amp.autocast(**gpu_autocast_kwargs):
                 images = pl_module.log_images(
                     batch, split=split, **self.log_images_kwargs
                 )
@@ -616,18 +618,14 @@ if __name__ == "__main__":
     cfgdir = os.path.join(logdir, "configs")
     seed_everything(opt.seed, workers=True)
 
-    # move before model init, in case a torch.compile(...) is called somewhere
-    if opt.enable_tf32:
-        # pt_version = version.parse(torch.__version__)
-        torch.backends.cuda.matmul.allow_tf32 = True
-        torch.backends.cudnn.allow_tf32 = True
-        print(f"Enabling TF32 for PyTorch {torch.__version__}")
+    # MPS-optimized settings for Apple Silicon
+    print(f"Using MPS backend optimization for PyTorch {torch.__version__}")
+    if torch.backends.mps.is_available():
+        print("MPS backend is available and will be used for training")
+        # Set optimal memory fraction for MPS
+        torch.mps.set_per_process_memory_fraction(0.8)
     else:
-        print(f"Using default TF32 settings for PyTorch {torch.__version__}:")
-        print(
-            f"torch.backends.cuda.matmul.allow_tf32={torch.backends.cuda.matmul.allow_tf32}"
-        )
-        print(f"torch.backends.cudnn.allow_tf32={torch.backends.cudnn.allow_tf32}")
+        print("Warning: MPS backend not available, falling back to CPU")
 
     try:
         # init and save configs
@@ -639,7 +637,7 @@ if __name__ == "__main__":
         trainer_config = lightning_config.get("trainer", OmegaConf.create())
 
         # default to gpu
-        trainer_config["accelerator"] = "gpu"
+        trainer_config["accelerator"] = "mps"
         #
         standard_args = default_trainer_args()
         for k in standard_args:
@@ -648,13 +646,8 @@ if __name__ == "__main__":
 
         ckpt_resume_path = opt.resume_from_checkpoint
 
-        if not "devices" in trainer_config and trainer_config["accelerator"] != "gpu":
-            del trainer_config["accelerator"]
-            cpu = True
-        else:
-            gpuinfo = trainer_config["devices"]
-            print(f"Running on GPUs {gpuinfo}")
-            cpu = False
+        cpu = True
+
         trainer_opt = argparse.Namespace(**trainer_config)
         lightning_config.trainer = trainer_config
 
